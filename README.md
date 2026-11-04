@@ -1,17 +1,19 @@
 # Semantic Product Search and RAG
 
-A product search engine built step by step, from keyword matching to embeddings, vector search,
-hybrid search and an LLM that answers questions using the search results. Every version is
-measured on a hand-labeled test set, and a web app shows all of them side by side.
+A product search engine on 5,000 real Amazon products, built step by step from keyword matching to
+embeddings, vector search, hybrid search and RAG. On a hand-labeled test set, search quality (nDCG@10)
+went from 0.56 with BM25 to 0.73 with the gte-small embedding model. Hybrid search helped the weaker
+models but not gte-small. For RAG, a bigger LLM with a product check raised the precision of the
+answers from 58% to 91%.
 
-Data: 5,000 real Amazon products. Everything runs locally on an 8 GB laptop
-(bigger LLMs were tested on a free Colab GPU).
+Everything runs locally on an 8 GB laptop (bigger LLMs were tested on a free Colab GPU), and a web app
+shows every version side by side.
 
 ![RAG tab: an LLM answers with products found by the search](docs/images/level7_rag.png)
 
 ## Results
 
-Search quality on 18 labeled test queries (nDCG@10, higher is better, all measured on the same 870 labels):
+Search quality (nDCG@10, higher is better):
 
 | Version | nDCG@10 |
 |---|---|
@@ -29,6 +31,12 @@ RAG answers on 20 test questions (share of recommended products that are relevan
 |---|---|---|---|
 | Qwen2.5-1.5B (laptop) | none | 58% | 0 of 2 |
 | Qwen2.5-3B (Colab) | LLM checks each product first | 91% | 2 of 2 |
+
+About the numbers: there are 20 test queries. 2 of them (running shoes, dog toy) have no relevant
+product among the 5,000, so the search scores use the other 18, and the RAG test uses all 20 to see
+whether the LLM says "nothing fits". Every number in this README is measured on the final 870 labeled
+query-product pairs. 18 queries is a small test set: one query can move the average by up to 0.056,
+so differences of a few hundredths are not reliable.
 
 ## What I learned
 
@@ -173,27 +181,27 @@ Measure every method on labeled queries instead of looking at a few examples.
 
 1. Test queries (`levels/level5/queries.py`): 20 queries of 4 types: intent, simple, exact, tricky.
 2. Pooling (`pool.py`): the top 10 of every method are merged into `data/eval/pool.json`
-   (684 query-product pairs). Only these are labeled.
+   (684 pairs at first, 870 at the end, because the results of every model tested later were added
+   too). Only these are labeled.
 3. Labeling (`/label` page in the web app): each pair is marked relevant or not, without seeing
    which method found it. Two labelers (the author and an AI model) labeled everything separately
-   and agreed on 91% of the pairs
-   (Cohen's kappa 0.80).
+   and agreed on 91% of the pairs (Cohen's kappa 0.79).
 4. Metrics (`evaluate.py`): P@5, R@10, MRR and nDCG@10.
 5. Experiments: tuning hybrid (`tune.py`) and comparing embedding models (`compare_models.py`).
 
 | Method | Model | nDCG@10 |
 |---|---|---|
-| Keyword | - | 0.360 |
-| BM25 | - | 0.570 |
-| Semantic | all-MiniLM-L6-v2 (Levels 1-4) | 0.664 |
-| Semantic | all-mpnet-base-v2 (5x bigger) | 0.646 |
-| Semantic | BAAI/bge-small-en-v1.5 | 0.684 |
-| Hybrid | MiniLM, tuned (k=5, semantic weight 2) | 0.695 |
-| Hybrid | BGE-small (k=60, equal weights) | 0.697 |
+| Keyword | - | 0.354 |
+| BM25 | - | 0.564 |
+| Semantic | all-MiniLM-L6-v2 (Levels 1-4) | 0.654 |
+| Semantic | all-mpnet-base-v2 (5x bigger) | 0.635 |
+| Semantic | BAAI/bge-small-en-v1.5 | 0.674 |
+| Hybrid | MiniLM, tuned (k=5, semantic weight 2) | 0.685 |
+| Hybrid | BGE-small (k=60, equal weights) | 0.686 |
 
 Level 5 uses BGE-small with plain hybrid by default. The bigger model was not better, and the
 first model comparison looked wrong until the new models' results were labeled too (pool bias).
-With 18 queries, the top results are too close to call a clear winner.
+The two hybrid results are too close to call a winner.
 
 ```bash
 uv run python -m semantic_search.levels.level5.evaluate          # agreement + metrics
@@ -223,15 +231,13 @@ The 20 test queries are removed from all training data, also as plurals.
 | bge-base-en-v1.5 (3x bigger) | none | 0.687 |
 | thenlper/gte-small | none | 0.734 |
 
-(Measured on 808 labeled pairs: every model's top results were labeled, so no model is judged unfairly.)
-
 The loss on unseen products went down a lot (0.31 -> 0.10), but the search on our labeled queries
 did not get better. The training task (find the one product a query was written from) was different
 from ours (find every product of a kind). Shopping-style data fixed simple searches
-(coffee mug 0.41 -> 0.86) but hurt others.
+(coffee mug 0.73 -> 0.86) but hurt others.
 
 Then two other models were tested without training. gte-small, the same size and speed as BGE-small,
-was better on 11 of the 18 queries and worse on 2, so Level 6 uses gte-small. Choosing a better
+was better on 11 of the 18 queries and worse on 3, so Level 6 uses gte-small. Choosing a better
 existing model helped more than training our own.
 
 ```bash
@@ -299,7 +305,7 @@ Here a bigger LLM writes them, and the best model, gte-small, is trained on them
 | gte-small | LLM-written queries | 2e-5 | 0.688 | 0.734 |
 | gte-small | LLM-written queries | 5e-6 | 0.680 | 0.734 |
 
-(Measured on 870 labeled pairs.) The LLM-written queries were better than the T5 ones, and some needs
+The LLM-written queries were better than the T5 ones, and some needs
 got better (my kitchen is too messy 0.39 -> 0.51), but exact searches got worse (phone charger
 0.62 -> 0.32, LED light 0.86 -> 0.53). Queries like "gift idea for ..." taught the model that anything
 giftable fits "gift" (gift for a 6 year old 0.31 -> 0.08). No fine-tuning beat the model it started from, so gte-small without training
