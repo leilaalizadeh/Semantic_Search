@@ -130,3 +130,10 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# question → semantic search → top 5 products
+#                                ↓
+#                 (--check) LLM yes/no for each product → drop the "no"s
+#                               ↓
+#         remaining products in the prompt → LLM writes the answer with [1], [2] citations

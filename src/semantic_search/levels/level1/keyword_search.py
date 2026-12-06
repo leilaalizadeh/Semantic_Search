@@ -29,7 +29,8 @@ def keyword_search(query: str, products: list[Product], top_k: int = 3) -> list[
     # score = number of shared words = 1 ("6")
     scored = []
     for p in products:
-        # & = set intersection: the words that are in both sets
+        # & is set intersection: it keeps only the words that appear in both.
+        # A higher score means more shared words, so the text counts as more relevant.
         score = len(query_words & tokenize(p.text))
         if score > 0:
             scored.append((float(score), p))

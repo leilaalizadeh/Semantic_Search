@@ -14,6 +14,9 @@ import random
 import re
 
 import pyarrow.parquet as pq
+# Parquet is stored by column and split into row groups, 
+# so you can fetch only the columns and rows you need. 
+# With large datasets, that saves a lot of download time and memory.
 from huggingface_hub import HfFileSystem
 
 from semantic_search.levels.level2.data import AMAZON_PRODUCTS_PATH
@@ -28,6 +31,7 @@ MAX_DESCRIPTION_CHARS = 500  # the model only reads ~256 tokens anyway
 
 def download(num_files: int) -> list[dict]:
     """Download the first `num_files` Parquet files (~34k products each) as a list of dicts."""
+    # The Hugging Face Hub has a filesystem interface that lets you read files directly from the cloud.
     fs = HfFileSystem()
     rows = []
     for i in range(num_files):
@@ -37,6 +41,8 @@ def download(num_files: int) -> list[dict]:
         print(f"Downloading file {i + 1}/{num_files} (about 1 minute each)...")
         with fs.open(path, block_size=2**20) as f:
             # to_pylist() turns the table into a list of Python dicts, one dict per product
+            # pq.read_table(path) reads the whole file.
+            # pq.ParquetFile(f) opens the file so you can read parts of it: specific columns, or one row group at a time.
             rows.extend(pq.read_table(f, columns=COLUMNS).to_pylist())
     return rows
 

@@ -4,12 +4,12 @@ import hashlib
 from pathlib import Path
 
 # FAISS (from Meta) is a library made for one job: given a vector, find the most similar vectors, fast.
+# FAISS takes the query vector, compares it with all the stored vectors, and returns the top-k most similar ones with their scores.
+# So FAISS is the search engine on its own, and a vector database is that engine plus storage around it.
 # Vector databases (Chroma, Qdrant, Pinecone) work in the same way.
 import faiss
 import numpy as np
-# A library that loads pretrained models that turn text into embeddings
 from sentence_transformers import SentenceTransformer
-
 from semantic_search.levels.level3.data import DATA_DIR, Product
 
 DEFAULT_MODEL = "all-MiniLM-L6-v2"  # small, free, runs locally on CPU
@@ -41,7 +41,7 @@ def build_index(embeddings: np.ndarray, index_type: str = "flat", ef_search: int
         # Creates an empty index for 384 numbers per vector. The vectors are added below.
         # The index is kept in RAM and FAISS is written in C++, so search is fast.
         # IP: the dot product of two normalized vectors is their cosine similarity, which is what we rank by.
-        index = faiss.IndexFlatIP(dimension)
+        index = faiss.IndexFlatIP(dimension) # exact
         # When searching, FAISS returns 2 arrays: scores and ids. An id is the position of a vector
         # in the index, which is also the position of the product in self.products.
         # FAISS can also search many queries at once (batching) for even more speed.
@@ -52,10 +52,13 @@ def build_index(embeddings: np.ndarray, index_type: str = "flat", ef_search: int
         # Approximate, but very fast.
         # 32 = how many neighbours each vector is linked to. More neighbours = more accurate,
         # but the index is slower to build and uses more RAM.
-        index = faiss.IndexHNSWFlat(dimension, 32, faiss.METRIC_INNER_PRODUCT)
-        index.hnsw.efSearch = ef_search  # how many candidates to explore: higher = more accurate, slower
+        index = faiss.IndexHNSWFlat(dimension, 32, faiss.METRIC_INNER_PRODUCT) # approximate
+        index.hnsw.efSearch = ef_search 
+        # how many candidates to explore: higher = more accurate, slower
         # ef_search = 64 is a good balance between speed and accuracy for 5000 products.
         # For millions of products, you may need 128 or 256 to keep the same accuracy.
+        # very fast
+        # The result is approximate: it can occasionally miss a true nearest neighbor, but recall is usually above 95%.
     else:
         raise ValueError(f"Unknown index type: {index_type!r} (use 'flat' or 'hnsw')")
     index.add(embeddings)  # add all product vectors (5000 for the Amazon data), then the index is ready

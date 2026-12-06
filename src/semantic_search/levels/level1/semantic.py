@@ -15,6 +15,7 @@ class SemanticSearch:
         self.model = SentenceTransformer(model_name)
         # Runs once, at startup: the 30 products become 30 vectors of 384 numbers.
         # Normalized vectors (length 1) -> dot product equals cosine similarity.
+        # NumPy array of shape (num_products, dim), for example (1000, 384) for MiniLM.
         self.embeddings = self.model.encode([p.text for p in products], normalize_embeddings=True)
 
     def search(self, query: str, top_k: int = 3) -> list[tuple[float, Product]]:
