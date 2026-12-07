@@ -1,19 +1,61 @@
+<div align="center">
+
 # Semantic Product Search and RAG
 
+### Search a shop by what people mean, not only by the words they type.
+
 A product search engine on 5,000 real Amazon products, built step by step from keyword matching to
-embeddings, vector search, hybrid search and RAG. On a hand-labeled test set, search quality (nDCG@10)
-went from 0.56 with BM25 to 0.73 with the gte-small embedding model. Hybrid search helped the weaker
-models but not gte-small. For RAG, a bigger LLM with a product check raised the precision of the
-answers from 58% to 91%.
+embeddings, vector search, hybrid search and RAG, and measured on a hand-labeled test set at every step.
 
-Everything runs locally on an 8 GB laptop (bigger LLMs were tested on a free Colab GPU), and a web app
-shows every version side by side.
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-sentence--transformers-FFD21E?logo=huggingface&logoColor=black)](https://www.sbert.net/)
+[![FAISS](https://img.shields.io/badge/Vector%20search-FAISS-0467DF)](#the-8-levels)
+[![FastAPI](https://img.shields.io/badge/Web-FastAPI-009688?logo=fastapi&logoColor=white)](#web-app)
+[![LLM](https://img.shields.io/badge/LLM-Qwen2.5-615CED)](#level-7-rag)
+[![nDCG](https://img.shields.io/badge/nDCG%4010-0.73-1f883d)](#results)
+[![Tests](https://img.shields.io/badge/tests-59%20passed-1f883d)](#testing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-![RAG tab: an LLM answers with products found by the search](docs/images/level7_rag.png)
+</div>
+
+![RAG tab: an LLM answers "what do I need for a picnic?" with products found by the search](docs/images/level7_rag.png)
+<sub>The Level 7 tab, running locally: the search finds products, the LLM checks each one and answers with numbered citations.</sub>
+
+---
+
+## Contents
+
+- [The problem](#the-problem)
+- [Results](#results)
+- [How it works](#how-it-works)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Quick start](#quick-start)
+- [Web app](#web-app)
+- [Command line](#command-line)
+- [The 8 levels](#the-8-levels)
+- [Architecture](#architecture)
+- [What I learned](#what-i-learned)
+- [Testing](#testing)
+- [Limitations](#limitations)
+- [Next steps](#next-steps)
+- [License](#license)
+
+## The problem
+
+**People don't search with product names.** They type "my car is dirty", "keep me warm when it
+snows" or "gift for a 6 year old". A keyword search only matches words: for "gift for a 6 year old"
+it shows a JBL Flip 6 speaker, because of the "6". A good shop search has to understand the need,
+still find exact names like "Columbia jacket", and, if an LLM writes the answer, never recommend
+products the shop doesn't have.
+
+This project builds that search one idea at a time and measures every step, so each claim in this
+README is a number, not an opinion.
 
 ## Results
 
-Search quality (nDCG@10, higher is better):
+Search quality on the labeled test set (nDCG@10, higher is better):
 
 | Version | nDCG@10 |
 |---|---|
@@ -23,41 +65,156 @@ Search quality (nDCG@10, higher is better):
 | Embeddings, BGE-small | 0.67 |
 | BGE-small fine-tuned on 15k synthetic queries | 0.65 |
 | gte-small fine-tuned on 15k LLM-written queries | 0.69 |
-| Embeddings, gte-small | 0.73 |
+| **Embeddings, gte-small (default)** | **0.73** |
 
 RAG answers on 20 test questions (share of recommended products that are relevant):
 
 | LLM | Product check | Precision | Says "nothing fits" when the shop has nothing |
 |---|---|---|---|
 | Qwen2.5-1.5B (laptop) | none | 58% | 0 of 2 |
-| Qwen2.5-3B (Colab) | LLM checks each product first | 91% | 2 of 2 |
+| Qwen2.5-3B (Colab GPU) | LLM checks each product first | **91%** | **2 of 2** |
 
-About the numbers: there are 20 test queries. 2 of them (running shoes, dog toy) have no relevant
-product among the 5,000, so the search scores use the other 18, and the RAG test uses all 20 to see
-whether the LLM says "nothing fits". Every number in this README is measured on the final 870 labeled
-query-product pairs. 18 queries is a small test set: one query can move the average by up to 0.056,
-so differences of a few hundredths are not reliable.
+Hybrid search helped the weaker models but not gte-small. The 91% comes from two changes together:
+a bigger LLM and the product check.
 
-## What I learned
-
-- I labeled 870 query-product pairs by hand, and a second labeler (an AI model) labeled them too.
-  We agreed on 91% of them (Cohen's kappa 0.79). Some changes that looked better at first did not
-  hold up once I measured them.
-- Fine-tuning did not help. I tried it 4 times, with 3 kinds of generated training queries and 2
-  learning rates. The training loss always went down, but every trained model scored lower on my
-  labeled queries than the model it started from. Generated queries about 5,000 products were too
-  narrow, and the model forgot part of what it knew. Switching to another existing model helped more.
-- A 3x bigger embedding model scored lower than gte-small.
-- Without a check, the LLM recommended whatever the search found, for example a dog statue for
-  "dog toy". A score threshold could not tell when to say "nothing fits", but asking the LLM yes or no
-  for each product worked.
-- New models looked worse at first, because the products only they found had never been labeled.
-  After labeling those too, the comparison was fair.
+> About the numbers: there are 20 test queries. 2 of them (running shoes, dog toy) have no relevant
+> product among the 5,000, so the search scores use the other 18, and the RAG test uses all 20 to see
+> whether the LLM says "nothing fits". Every number in this README is measured on the final 870
+> labeled query-product pairs. 18 queries is a small test set: one query can move the average by up
+> to 0.056, so differences of a few hundredths are not reliable.
 
 ## How it works
 
+```mermaid
+flowchart TD
+    subgraph INDEX["Once: prepare the products"]
+        A["Amazon products<br/>5,000, cleaned"] --> B["Embed<br/>gte-small"]
+        B --> C[("Vector cache<br/>+ FAISS index")]
+        A --> K[("BM25<br/>inverted index")]
+    end
+    subgraph SEARCH["Every search"]
+        Q["Query"] --> E["Embed query"]
+        E --> C
+        Q --> K
+        C --> S["Semantic ranking"]
+        K --> W["Keyword ranking"]
+        S --> H["Hybrid: Reciprocal Rank Fusion"]
+        W --> H
+    end
+    subgraph RAG["Every question (Level 7)"]
+        S --> T["Top 5 products"]
+        T --> J{"LLM: could this product<br/>be useful? yes / no"}
+        J -- all no --> N["Nothing fits:<br/>no recommendation"]
+        J -- kept --> L["LLM answer<br/>with [n] citations"]
+    end
+```
+
+1. **Prepare:** download 5,000 Amazon products, drop empty, duplicate and digital-only ones.
+2. **Embed:** turn every product into a vector once and cache it on disk, so the app starts in about 1 second.
+3. **Search:** compare the query's vector with the product vectors (FAISS), and rank by keywords with BM25.
+4. **Combine:** Reciprocal Rank Fusion mixes both rankings, so a product near the top of both wins.
+5. **Answer (RAG):** the LLM says yes or no for each of the top 5 products, then writes a short
+   answer that cites only the kept ones, or says nothing fits.
+6. **Measure:** every version is scored on 870 hand-labeled query-product pairs.
+
+| In plain words | What the code does |
+|---|---|
+| "Understand the meaning" | embeddings and cosine similarity (`semantic.py`) |
+| "Still find exact names" | BM25 keyword ranking (`bm25.py`) |
+| "Use both" | Reciprocal Rank Fusion (`hybrid.py`) |
+| "Don't recommend the wrong thing" | LLM yes/no check per product (`rag.py`) |
+| "Prove it works" | labeled test set and nDCG@10 (`evaluate.py`, `compare_models.py`) |
+
+## Features
+
+| Feature | What it does |
+|---|---|
+| Real data | 5,000 Amazon products from a public dataset, cleaned and sampled. |
+| Semantic search | Embedding models from Hugging Face; gte-small is the default. |
+| Fast vector search | Embedding cache, FAISS exact search and HNSW approximate search. |
+| BM25 and hybrid | Classic keyword ranking with an inverted index, mixed with semantic results by RRF. |
+| Evaluation | 20 test queries, 870 labeled pairs, P@5, R@10, MRR and nDCG@10, a labeling page. |
+| Fine-tuning | Training on synthetic queries from T5 and from an LLM, with the results measured. |
+| RAG | A local LLM answers with cited products and refuses when nothing fits. |
+| Web app | FastAPI, one tab per level, so every version can be compared on the same query. |
+| Every level kept | Each level's full code stays in its own folder and can still be run. |
+| Runs on a laptop | Everything works on an 8 GB Mac; bigger LLMs were tested on a free Colab GPU. |
+
+## Screenshots
+
+| | |
+|---|---|
+| **1. RAG: an LLM answer with cited products**<br><img src="docs/images/level7_rag.png" width="420"> | **2. BM25, semantic and hybrid side by side**<br><img src="docs/images/level4_hybrid.png" width="420"> |
+
+## Quick start
+
+You need **Python 3.10+** and **[uv](https://docs.astral.sh/uv/)**. No account or API key.
+Tested on macOS (8 GB).
+
+```bash
+git clone https://github.com/leilaalizadeh/Semantic_Search.git
+cd Semantic_Search
+curl -LsSf https://astral.sh/uv/install.sh | sh     # install uv, if you don't have it
+
+uv sync                    # install dependencies
+uv run prepare-data        # download and clean the Amazon products (~1 min)
+uv run web                 # opens the web app at http://127.0.0.1:8000
+```
+
+The first run downloads the models: an embedding model of about 70 MB and, for RAG, an LLM of about 3 GB.
+
+## Web app
+
+```bash
+uv run web          # Ctrl+C in the terminal stops it
+```
+
+One tab per level, each running that level's own code:
+
+| Tab | What you see |
+|---|---|
+| Level 1 | 30 hand-written products, keyword vs. semantic |
+| Level 2 | the same on 5,000 Amazon products |
+| Level 3 | exact (Flat) vs. HNSW search, with times and an `efSearch` slider |
+| Level 4 | BM25, semantic and hybrid side by side, with matched words highlighted |
+| Level 5 | the results table, and the methods with BGE-small |
+| Level 6 | BGE-small before and after fine-tuning, and gte-small |
+| Level 7 | ask a question, get an LLM answer and see which products were kept or removed |
+| Level 8 | gte-small and its two fine-tuned versions |
+
+The labeling page is at `/label`. A link like `http://127.0.0.1:8000/?q=running+shoes#level2` opens
+a search directly. The first search on the Level 2 tab takes about 25 seconds, because Level 2 had no
+embedding cache yet.
+
+## Command line
+
+```bash
+uv run semantic-search --amazon                 # search in the terminal (keyword, BM25, semantic, hybrid)
+uv run ask "I'm going camping with my kids, what should I buy?"   # RAG answer
+uv run ask --check "I need a toy for my dog"    # RAG answer with the product check
+uv run benchmark                                # Flat vs. HNSW speed and recall
+uv run python -m semantic_search.levels.level8.evaluate         # label agreement and scores
+uv run python -m semantic_search.levels.level8.compare_models   # every model on the labeled queries
+uv run python -m semantic_search.levels.level1.cli              # any old level still runs
+```
+
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+| Message or problem | Fix |
+|---|---|
+| `Amazon data not downloaded` | `uv run prepare-data` |
+| A fine-tuned model column is missing | the trained models are not in git; train them (Level 6, Level 8) or skip them |
+| The program crashes on macOS when loading a model | FAISS and PyTorch must load in a set order; use the commands above, which handle it |
+| Out of memory while training | lower `--batch-size` (16 works on 8 GB) and `--max-length` (128) |
+
+</details>
+
+## The 8 levels
+
 The project is split into levels. Each level adds one idea and keeps the code of the earlier ones
 in `src/semantic_search/levels/levelN/`, so every version can still be run and compared.
+[docs/project_explained.md](docs/project_explained.md) explains every level from zero.
 
 | Level | Adds | Main result |
 |---|---|---|
@@ -70,51 +227,8 @@ in `src/semantic_search/levels/levelN/`, so every version can still be run and c
 | 7 | RAG with a local LLM and an LLM product check | grounded answers, 91% precision with 3B |
 | 8 | Fine-tuning again, with training queries written by an LLM (on Colab) | still below no training |
 
-![Hybrid search tab: BM25, semantic and hybrid results side by side](docs/images/level4_hybrid.png)
-
-Stack: Python, PyTorch, sentence-transformers, FAISS, Hugging Face transformers and datasets, FastAPI, uv, pytest.
-
-## Project structure
-
-```
-├── data/
-│   ├── products.json             # tiny hand-made catalog (30 products)
-│   ├── amazon_products.json      # real Amazon sample (created by `prepare-data`, not in git)
-│   └── eval/                     # test set: pool of query-product pairs, labels, RAG answers
-├── notebooks/
-│   ├── level7_colab.ipynb        # RAG evaluation with a bigger LLM on a free Colab GPU
-│   └── level8_colab.ipynb        # LLM-written training queries and fine-tuning on a Colab GPU
-├── src/semantic_search/
-│   ├── web.py                    # web app (FastAPI), one tab per level
-│   ├── static/                   # search page and labeling page
-│   └── levels/                   # each level's full code
-│       ├── level1/               # data, keyword_search, semantic, cli
-│       ├── level2/               # + prepare_data (download Amazon data)
-│       ├── level3/               # + cache, FAISS / HNSW, benchmark
-│       ├── level4/               # + BM25 and hybrid search
-│       ├── level5/               # + evaluation: labels, metrics, experiments
-│       ├── level6/               # + fine-tuning: synthetic training queries, training
-│       ├── level7/               # + RAG: an LLM answers with products from the search
-│       └── level8/               # + fine-tuning with LLM-written training queries (latest)
-└── tests/
-```
-
-## Quick start
-
-Requires [uv](https://docs.astral.sh/uv/).
-
-```bash
-uv sync                                   # install dependencies
-uv run prepare-data                       # download and clean the Amazon products (~1 min)
-uv run web                                # web app with one tab per level: http://127.0.0.1:8000
-uv run semantic-search --amazon           # search in the terminal (keyword, BM25, semantic, hybrid)
-uv run ask --check "I need a toy for my dog"   # RAG answer in the terminal
-uv run pytest                             # run the tests
-```
-
-The first run downloads the models (an embedding model of ~70 MB and, for RAG, an LLM of ~3 GB).
-
-## Level 1: keyword vs. semantic search
+<details>
+<summary><b>Level 1: keyword vs. semantic search</b></summary>
 
 ```
 products.json ──► embedding model ──► product vectors (computed once)
@@ -127,7 +241,10 @@ user query ────► embedding model ──► query vector ──► cosi
 | Matches the exact words in the query | Matches what the query means |
 | "gift for a 6 year old" finds the JBL Flip 6 speaker (because of the "6") | finds LEGO bricks and a Harry Potter box set |
 
-## Level 2: real Amazon data
+</details>
+
+<details>
+<summary><b>Level 2: real Amazon data</b></summary>
 
 ```bash
 uv run prepare-data                        # download, clean, keep 5,000 random products (~1 min)
@@ -149,7 +266,10 @@ Search> keep me warm when it snows
      0.445  Columbia Men's Basin Trail Fleece Full Zip
 ```
 
-## Level 3: cache, FAISS and HNSW
+</details>
+
+<details>
+<summary><b>Level 3: cache, FAISS and HNSW</b></summary>
 
 - The product vectors are saved to disk, named by a hash of the products and the model, so the app
   starts in about 1 second instead of 23.
@@ -158,7 +278,10 @@ Search> keep me warm when it snows
 - On 200,000 vectors HNSW was 34x to 299x faster than exact search, with 48% to 90% recall depending
   on `efSearch` (`uv run python -m semantic_search.levels.level3.benchmark`).
 
-## Level 4: BM25 and hybrid search
+</details>
+
+<details>
+<summary><b>Level 4: BM25 and hybrid search</b></summary>
 
 - BM25 (`levels/level4/bm25.py`): keyword ranking where rare words count more (IDF),
   repeated words count less and less (k1), and long texts are normalized (b). An inverted
@@ -175,7 +298,10 @@ Search> keep me warm when it snows
 Hybrid removes the worst mistakes of each method, but it is not better on every query.
 Measuring that properly is the next step (evaluation).
 
-## Level 5: evaluation
+</details>
+
+<details>
+<summary><b>Level 5: evaluation</b></summary>
 
 Measure every method on labeled queries instead of looking at a few examples.
 
@@ -210,7 +336,10 @@ uv run python -m semantic_search.levels.level5.compare_models    # Experiment 2:
 uv run python -m semantic_search.levels.level5.pool --add-models # add new models' results to the pool
 ```
 
-## Level 6: fine-tuning
+</details>
+
+<details>
+<summary><b>Level 6: fine-tuning</b></summary>
 
 Train BGE-small on our products, then measure it on the Level 5 labels.
 
@@ -250,7 +379,11 @@ uv run python -m semantic_search.levels.level6.compare_models   # all models on 
 
 Generated data (`data/train/`) and trained models (`models/`) are not in git.
 
-## Level 7: RAG (Retrieval-Augmented Generation)
+</details>
+
+<a id="level-7-rag"></a>
+<details>
+<summary><b>Level 7: RAG (Retrieval-Augmented Generation)</b></summary>
 
 The search finds products, and an LLM writes an answer that uses only those products.
 
@@ -284,7 +417,10 @@ an LLM check works if the model is big enough and the question is right.
 The LLM can't be loaded in the web server (FAISS is loaded there first, and the LLM must come before
 FAISS), so the web app runs RAG in its own process (`levels/level7/rag_service.py`).
 
-## Level 8: fine-tuning with LLM-written training queries
+</details>
+
+<details>
+<summary><b>Level 8: fine-tuning with LLM-written training queries</b></summary>
 
 Level 6 showed that the T5 training queries ("what is a hose nozzle") did not look like real searches.
 Here a bigger LLM writes them, and the best model, gte-small, is trained on them.
@@ -305,44 +441,107 @@ Here a bigger LLM writes them, and the best model, gte-small, is trained on them
 | gte-small | LLM-written queries | 2e-5 | 0.688 | 0.734 |
 | gte-small | LLM-written queries | 5e-6 | 0.680 | 0.734 |
 
-The LLM-written queries were better than the T5 ones, and some needs
-got better (my kitchen is too messy 0.39 -> 0.51), but exact searches got worse (phone charger
-0.62 -> 0.32, LED light 0.86 -> 0.53). Queries like "gift idea for ..." taught the model that anything
-giftable fits "gift" (gift for a 6 year old 0.31 -> 0.08). No fine-tuning beat the model it started from, so gte-small without training
-stays the default. Fine-tuning usually needs real user searches and clicks.
+The LLM-written queries were better than the T5 ones, and some needs got better (my kitchen is too
+messy 0.39 -> 0.51), but exact searches got worse (phone charger 0.62 -> 0.32, LED light
+0.86 -> 0.53). Queries like "gift idea for ..." taught the model that anything giftable fits "gift"
+(gift for a 6 year old 0.31 -> 0.08). No fine-tuning beat the model it started from, so gte-small
+without training stays the default. Fine-tuning usually needs real user searches and clicks.
 
 ```bash
 # on Colab: notebooks/level8_colab.ipynb (writes the queries and trains)
 uv run python -m semantic_search.levels.level8.compare_models --models gte-small,gte-small-llm,gte-small-llm-lr5e-06
 ```
 
-## Web app
+</details>
 
-```bash
-uv run web          # then open http://127.0.0.1:8000
+## Architecture
+
+```
+web.py (FastAPI) ── one tab per level ──► levels/level1 … level8   (each level's own code)
+      │                                         │
+static/index.html, label.html            data.py ─► semantic.py ─► FAISS + embedding cache
+                                                 ├─► bm25.py ─────► hybrid.py (RRF)
+level7/rag_service.py ◄── separate process ──── rag.py ─► llm.py (Qwen)
 ```
 
-One tab per level: Level 1 (30 products), Level 2 (Amazon data), Level 3 (Flat vs HNSW with
-search times and an efSearch slider), Level 4 (BM25 vs semantic vs hybrid), Level 5 (results table, and
-BM25 vs semantic vs hybrid with BGE-small), Level 6 (BGE-small before and after fine-tuning, and gte-small),
-Level 7 (ask a question, get an LLM answer with the products it used),
-Level 8 (gte-small without training and its two fine-tuned versions). Each tab runs that level's own code from
-`src/semantic_search/levels/`. The `semantic-search`, `prepare-data`, `benchmark` and `ask`
-commands run the latest level. Levels 1 to 3 were copied from their git tags with only the import
-paths and the data folder depth changed, and `tests/test_levels.py` checks that against git.
-The first search on the Level 2 tab takes about 25 seconds, because Level 2 had no embedding cache.
+| File (in `levels/level8/`, the latest level) | Purpose |
+|---|---|
+| `prepare_data.py` | download, clean and sample the Amazon products |
+| `semantic.py` | embeddings, cache and FAISS / HNSW search |
+| `bm25.py`, `hybrid.py` | BM25 keyword ranking and Reciprocal Rank Fusion |
+| `queries.py`, `pool.py`, `labels.py` | test queries, the pool of pairs to label, the labels |
+| `evaluate.py`, `compare_models.py`, `tune.py` | metrics and experiments |
+| `generate_queries.py`, `generate_llm_queries.py`, `train.py` | synthetic training data and fine-tuning |
+| `llm.py`, `rag.py`, `rag_eval.py` | the LLM, RAG with the product check, and its evaluation |
 
-You can also run an old level's command-line app:
-
-```bash
-uv run python -m semantic_search.levels.level1.cli
-uv run python -m semantic_search.levels.level2.cli --amazon
+```
+├── data/
+│   ├── products.json             # tiny hand-made catalog (30 products)
+│   ├── amazon_products.json      # real Amazon sample (created by `prepare-data`, not in git)
+│   └── eval/                     # test set: pool of query-product pairs, labels, RAG answers
+├── docs/                         # screenshots and the project explained from zero
+├── notebooks/                    # Colab notebooks for Levels 7 and 8 (GPU)
+├── src/semantic_search/
+│   ├── web.py                    # web app
+│   ├── static/                   # search page and labeling page
+│   └── levels/level1 … level8/   # each level's full code
+└── tests/
 ```
 
-A link like `http://127.0.0.1:8000/?q=running+shoes#level2` opens a search directly.
+Built with Python, PyTorch, sentence-transformers, Hugging Face transformers and datasets, FAISS,
+FastAPI, uv and pytest.
+
+## What I learned
+
+- **Measuring changes everything.** I labeled 870 query-product pairs by hand, and a second labeler
+  (an AI model) labeled them too. We agreed on 91% of them (Cohen's kappa 0.79). Some changes that
+  looked better at first did not hold up once I measured them.
+- **Fine-tuning did not help.** I tried it 4 times, with 3 kinds of generated training queries and 2
+  learning rates. The training loss always went down, but every trained model scored lower on my
+  labeled queries than the model it started from. Generated queries about 5,000 products were too
+  narrow, and the model forgot part of what it knew. Switching to another existing model helped more.
+- **Bigger is not always better.** A 3x bigger embedding model scored lower than gte-small.
+- **An LLM needs a check.** Without one, it recommended whatever the search found, for example a dog
+  statue for "dog toy". A score threshold could not tell when to say "nothing fits", but asking the
+  LLM yes or no for each product worked.
+- **Pool bias is real.** New models looked worse at first, because the products only they found had
+  never been labeled. After labeling those too, the comparison was fair.
+
+## Testing
+
+```bash
+uv run pytest          # 59 tests
+```
+
+They cover keyword search, BM25, hybrid search, data cleaning, labels and metrics, the RAG answer
+parsing, the LLM-written training queries, float32 training and the embedding cache, and the web app.
+`tests/test_levels.py` checks that Levels 1 to 3 still match their git tags. Tests that need the
+Amazon data or the fine-tuned models are skipped when those are missing.
+
+## Limitations
+
+- 20 test queries (18 for search scores) is a small test set: close results can't be told apart.
+- The labels are one person's judgment of "relevant"; a second labeler agreed on 91%.
+- 5,000 products is a sample; the shop has no real dog toys or running shoes, for example.
+- The 1.5B LLM that fits on the laptop sometimes breaks the citation format; the 91% precision
+  needs the 3B model, which ran on a Colab GPU.
+- Fine-tuning used generated queries only; there are no real user searches or clicks.
+- The web app is for one person on their own computer, not a multi-user server.
 
 ## Next steps
 
 - Add more test queries, so close methods can be told apart.
 - Fine-tune with real data: searches and clicks from users, instead of generated queries.
 - Run RAG with a bigger LLM in the web app (for example through an API), since 3B does not fit in 8 GB.
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+<div align="center">
+
+**Built step by step to learn how search works from the inside: embeddings, vector search, BM25, evaluation, fine-tuning and RAG.**
+
+</div>
